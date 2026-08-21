@@ -1,28 +1,30 @@
-const WebSocket = require('ws');
 const http = require('http');
+const { WebSocketServer, WebSocket } = require('ws');
 
+// 1. Server HTTP (risponde a UptimeRobot e ai controlli di stato)
 const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
-    res.end('Locations WebSocket Server is running.\n');
+    res.end('Locations WebSocket Server is Live\n');
 });
 
-const wss = new WebSocket.Server({ server });
+// 2. Server WebSocket agganciato all'HTTP server
+const wss = new WebSocketServer({ server });
 
 const groups = new Map();
 const clients = new Map();
 
 wss.on('connection', (ws, req) => {
-    const urlParams = new URLSearchParams(req.url.replace('/?', ''));
-    const userId = urlParams.get('user_id');
+    // Estrae user_id sia da '/?user_id=...' che da '?user_id=...'
+    const urlString = req.url.startsWith('/') ? req.url.slice(1) : req.url;
+    const urlParams = new URLSearchParams(urlString.replace('?', ''));
+    const userId = urlParams.get('user_id') || 'unknown';
 
-    if (userId) {
-        clients.set(ws, { userId: userId, groupCode: null });
-        console.log(`Utente connesso: ${userId}`);
-    }
+    clients.set(ws, { userId: userId, groupCode: null });
+    console.log(`[CONNECTED] Utente: ${userId}`);
 
     ws.on('message', (message) => {
         try {
-            const data = JSON.parse(message);
+            const data = JSON.parse(message.toString());
             const groupCode = data.group_code;
 
             if (groupCode) {
@@ -34,6 +36,7 @@ wss.on('connection', (ws, req) => {
                 }
                 groups.get(groupCode).add(ws);
 
+                // Inoltra il dato a tutti gli altri membri del gruppo
                 const groupMembers = groups.get(groupCode);
                 groupMembers.forEach((member) => {
                     if (member !== ws && member.readyState === WebSocket.OPEN) {
@@ -56,11 +59,12 @@ wss.on('connection', (ws, req) => {
             }
         }
         clients.delete(ws);
-        console.log('Client disconnesso.');
+        console.log(`[DISCONNECTED] Utente: ${userId}`);
     });
 });
 
-const PORT = process.env.PORT || 8080;
-server.listen(PORT, () => {
-    console.log(`WebSocket server attivo sulla porta ${PORT}`);
+// Render assegna la porta tramite process.env.PORT (10000 di default su Render)
+const PORT = process.env.PORT || 10000;
+server.listen(PORT, '0.0.0.0', () => {
+    console.log(`WebSocket Server attivo su porta ${PORT}`);
 });
